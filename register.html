@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>School Registration - EduClass Mini</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; font-family: 'Inter', sans-serif; }
+  body { background: #f0f4f8; display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 1rem; }
+  .container { background: #ffffff; border-radius: 15px; padding: 2.5rem 2rem; max-width: 500px; width: 100%; box-shadow: 0 15px 30px rgba(0,0,0,0.1); transition: transform 0.3s ease, box-shadow 0.3s ease; }
+  .container:hover { transform: translateY(-5px); box-shadow: 0 25px 50px rgba(0,0,0,0.15); }
+  h2 { text-align: center; color: #1f2937; margin-bottom: 2rem; font-weight: 700; font-size: 2rem; }
+  label { display:block; margin-top: 1rem; font-weight: 600; color: #374151; }
+  input, textarea { width: 100%; padding: 0.7rem; margin-top: 0.3rem; border-radius: 10px; border: 1px solid #d1d5db; font-size: 1rem; transition: all 0.3s ease; }
+  input:focus, textarea:focus { border-color: #3b82f6; box-shadow: 0 0 5px rgba(59,130,246,0.4); outline: none; }
+  textarea { resize: vertical; min-height: 80px; }
+  button { margin-top: 1.8rem; width: 100%; padding: 0.8rem; border: none; border-radius: 12px; background: linear-gradient(90deg, #3b82f6, #60a5fa); color: white; font-weight: 700; font-size: 1rem; cursor: pointer; transition: all 0.3s ease; }
+  button:hover { background: linear-gradient(90deg, #2563eb, #3b82f6); transform: translateY(-2px); }
+  .error { color: red; margin-top: 0.5rem; font-size: 0.9rem; }
+  @media(max-width:600px){ .container { padding: 2rem 1.5rem; } h2 { font-size: 1.5rem; } }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <h2>School Registration</h2>
+  <form id="schoolForm">
+    <label>School Name</label>
+    <input type="text" name="name" placeholder="Enter school name" required>
+
+    <label>Admin Name</label>
+    <input type="text" name="adminName" placeholder="Enter admin's full name" required>
+
+    <label>Admin Email</label>
+    <input type="email" name="adminEmail" placeholder="Enter school email" required>
+
+    <label>Phone</label>
+    <input type="text" name="phone" placeholder="Enter contact number" required>
+
+    <label>Address</label>
+    <textarea name="address" placeholder="Enter school address" required></textarea>
+
+    <label>Password</label>
+    <input type="password" name="password" placeholder="Enter password" required>
+
+    <label>Confirm Password</label>
+    <input type="password" name="confirmPassword" placeholder="Confirm password" required>
+
+    <div class="error" id="errorMsg"></div>
+
+    <button type="submit">Register School</button>
+  </form>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+import { getFirestore, setDoc, doc } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
+import { getAuth, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBh02oB7SE8OxPUjkTYbWx9hDUpgvSK7dI",
+  authDomain: "educlass-mini.firebaseapp.com",
+  projectId: "educlass-mini",
+  storageBucket: "educlass-mini.firebasestorage.app",
+  messagingSenderId: "20173780614",
+  appId: "1:20173780614:web:08abbe19ca2cf0af4a4307",
+  measurementId: "G-YNBL6N1L9H"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+const auth = getAuth(app);
+
+const schoolForm = document.getElementById('schoolForm');
+const errorMsg = document.getElementById('errorMsg');
+
+schoolForm.addEventListener('submit', async e => {
+  e.preventDefault();
+  errorMsg.textContent = '';
+
+  const name = schoolForm.name.value.trim();
+  const adminName = schoolForm.adminName.value.trim();
+  const adminEmail = schoolForm.adminEmail.value.trim();
+  const phone = schoolForm.phone.value.trim();
+  const address = schoolForm.address.value.trim();
+  const password = schoolForm.password.value;
+  const confirmPassword = schoolForm.confirmPassword.value;
+
+  if(password !== confirmPassword){
+    errorMsg.textContent = "Passwords do not match!";
+    return;
+  }
+
+  try {
+    // 1️⃣ Create Auth User
+    const userCredential = await createUserWithEmailAndPassword(auth, adminEmail, password);
+    const uid = userCredential.user.uid;
+
+    // 2️⃣ Create School Document (ID = UID)
+    await setDoc(doc(db, "schools", uid), {
+      name,
+      adminName,
+      adminEmail,
+      phone,
+      address,
+      status: "pending",
+      subscriptionExpiry: null,
+      createdAt: new Date().toISOString()
+    });
+
+    // 3️⃣ Create User Profile
+    await setDoc(doc(db, "users", uid), {
+      email: adminEmail,
+      name: adminName,
+      role: "admin",
+      schoolId: uid
+    });
+
+    alert("✅ Registration submitted successfully! Please wait for Super Admin approval.");
+    schoolForm.reset();
+
+  } catch (err) {
+    console.error(err);
+    errorMsg.textContent = err.message || "❌ Error submitting registration. Try again.";
+  }
+});
+</script>
+
+</body>
+</html>
+
+
+
+
+
+
+

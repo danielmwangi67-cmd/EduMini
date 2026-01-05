@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>EduClass Mini - School Dashboard</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: Arial, sans-serif; margin:0; padding:0; background:#f5f7fb; color:#111827; }
+  header { background:#2563eb; color:white; padding:1rem; display:flex; justify-content:space-between; align-items:flex-start; }
+  header h1 { margin:0; font-size:1.2rem; }
+  header .actions { display:flex; gap:0.5rem; align-items:center; }
+  header button { background:#fff; color:#2563eb; border:none; padding:0.4rem 0.7rem; border-radius:6px; cursor:pointer; font-weight:600; }
+  header button:hover { opacity:0.95; transform:translateY(-1px); }
+
+  .container { padding:1rem; max-width:1400px; margin:1rem auto; }
+
+  .section { background:white; border-radius:10px; padding:1rem; margin-bottom:1rem; box-shadow:0 6px 18px rgba(13,38,76,0.05); }
+  .section h2 { margin:0 0 0.75rem 0; font-size:1.1rem; display:flex; justify-content:space-between; align-items:center; }
+
+  .controls { display:flex; gap:0.5rem; align-items:center; margin-bottom:0.75rem; flex-wrap:wrap; }
+  .controls input[type="text"] { padding:0.45rem 0.6rem; border-radius:8px; border:1px solid #d1d5db; width:250px; }
+  .controls button { padding:0.4rem 0.7rem; border:none; border-radius:6px; cursor:pointer; font-weight:600; background:#2563eb; color:white; }
+  .controls button:hover { opacity:0.95; transform:translateY(-1px); }
+
+  table { width:100%; border-collapse: collapse; font-size:0.95rem; margin-top:0.5rem; }
+  thead th { text-align:left; background:#2563eb; color:white; padding:0.65rem; border-top-left-radius:8px; border-top-right-radius:8px; }
+  tbody tr:nth-child(even) { background:#fbfdff; }
+  tbody tr:hover { background:#e6f2ff; }
+  td, th { padding:0.6rem; border-bottom:1px solid #eef2f7; vertical-align:middle; }
+  .actions-cell button { margin-right:6px; padding:0.4rem 0.6rem; border-radius:6px; border:none; cursor:pointer; font-weight:600; }
+
+  .highlight { background:#10b98133; }
+
+  @media (max-width:800px){
+    .controls input[type="text"] { width:100%; }
+    table, thead, tbody, th, td, tr { display:block; }
+    thead { display:none; }
+    tbody tr { margin-bottom:0.75rem; border-radius:8px; overflow:hidden; box-shadow:0 6px 18px rgba(13,38,76,0.03); }
+    td { display:flex; justify-content:space-between; padding:0.6rem; border-bottom: none; }
+    td .label { color:#6b7280; font-size:0.85rem; }
+    td .value { font-weight:600; max-width:65%; text-align:right; }
+    .actions-cell { display:flex; gap:0.4rem; margin-top:0.5rem; }
+  }
+
+  #schoolLogoDisplay { width:60px; height:60px; border-radius:8px; object-fit:cover; }
+  #schoolMottoDisplay { font-size:0.9rem; color:#f3f4f6; margin-top:2px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div style="display:flex; align-items:center; gap:1rem;">
+    <img id="schoolLogoDisplay" src="" alt="Logo" />
+    <div>
+      <h1 id="schoolName">School Dashboard</h1>
+      <div id="schoolMottoDisplay">School Motto Here</div>
+    </div>
+  </div>
+  <div class="actions">
+    <div id="currentAdmin" style="font-weight:600"></div>
+    <button id="logoutBtn">Logout</button>
+  </div>
+</header>
+
+<div class="container">
+
+  <!-- School Info Upload -->
+  <div class="section" id="uploadSection">
+    <h2>School Info & Uploads</h2>
+    <div class="controls" id="uploadForm">
+      <input type="text" id="schoolMotto" placeholder="School Motto" />
+      <input type="file" id="schoolLogo" accept="image/*" />
+      <button id="saveSchoolInfoBtn">Save Info</button>
+    </div>
+  </div>
+
+  <!-- Classes Section -->
+  <div class="section" id="classesSection">
+    <h2>Classes</h2>
+    <table id="classesTable">
+      <thead><tr><th>Class Name</th><th>Class Teacher</th><th>Total Points</th><th>Action</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <!-- Teachers Section -->
+  <div class="section" id="teachersSection">
+    <h2>Teachers</h2>
+    <table id="teachersTable">
+      <thead><tr><th>Teacher Name</th><th>Email</th><th>Assigned Class</th><th>Action</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <!-- Dashboard Metrics -->
+  <div class="section" id="metricsSection">
+    <h2>School Metrics</h2>
+    <div id="metrics" style="display:flex; gap:2rem; flex-wrap:wrap;">
+      <div>Total Teachers: <span id="totalTeachers">0</span></div>
+      <div>Most Disciplined Classes: <span id="topClass">—</span></div>
+    </div>
+  </div>
+
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+import { getFirestore, collection, getDocs, doc, updateDoc, getDoc } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
+import { getAuth, signOut } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
+import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-storage.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBh02oB7SE8OxPUjkTYbWx9hDUpgvSK7dI",
+  authDomain: "educlass-mini.firebaseapp.com",
+  projectId: "educlass-mini",
+  storageBucket: "educlass-mini.firebasestorage.app",
+  messagingSenderId: "20173780614",
+  appId: "1:20173780614:web:08abbe19ca2cf0af4a4307",
+  measurementId: "G-YNBL6N1L9H"
+};
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+const auth = getAuth(app);
+const storage = getStorage(app);
+
+const logoutBtn = document.getElementById('logoutBtn');
+const currentAdminEl = document.getElementById('currentAdmin');
+const schoolLogoDisplay = document.getElementById('schoolLogoDisplay');
+const schoolNameDisplay = document.getElementById('schoolName');
+const schoolMottoDisplay = document.getElementById('schoolMottoDisplay');
+const uploadForm = document.getElementById('uploadForm');
+const schoolLogoInput = document.getElementById('schoolLogo');
+const schoolMottoInput = document.getElementById('schoolMotto');
+const saveSchoolInfoBtn = document.getElementById('saveSchoolInfoBtn');
+
+const classesTableBody = document.querySelector('#classesTable tbody');
+const teachersTableBody = document.querySelector('#teachersTable tbody');
+
+const totalTeachersEl = document.getElementById('totalTeachers');
+const topClassEl = document.getElementById('topClass');
+
+let schoolId = new URLSearchParams(window.location.search).get('schoolId');
+
+logoutBtn.addEventListener('click', async ()=>{ await signOut(auth); window.location.href='index.html'; });
+
+auth.onAuthStateChanged(async user=>{
+  if(!user){ window.location.href='index.html'; return; }
+  currentAdminEl.textContent = user.email;
+  if(!schoolId) { alert('No school selected'); return; }
+  await loadSchoolInfo();
+  await loadClasses();
+  await loadTeachers();
+});
+
+// Load school info
+async function loadSchoolInfo(){
+  const schoolDoc = await getDoc(doc(db,'schools',schoolId));
+  if(!schoolDoc.exists()) return;
+  const data = schoolDoc.data();
+  schoolNameDisplay.textContent = data.name || 'School Dashboard';
+  schoolMottoDisplay.textContent = data.motto || 'School Motto Here';
+  if(data.logoUrl) schoolLogoDisplay.src = data.logoUrl;
+  if(data.motto) schoolMottoInput.value = data.motto;
+}
+
+// Save logo/motto
+saveSchoolInfoBtn.addEventListener('click', async ()=>{
+  const motto = schoolMottoInput.value.trim();
+  const file = schoolLogoInput.files[0];
+  try{
+    let logoUrl = '';
+    if(file){
+      const logoRef = ref(storage, `schools/${schoolId}/logo.png`);
+      await uploadBytes(logoRef, file);
+      logoUrl = await getDownloadURL(logoRef);
+    }
+    const updateData = { motto };
+    if(logoUrl) updateData.logoUrl = logoUrl;
+    await updateDoc(doc(db,'schools',schoolId), updateData);
+
+    if(logoUrl) schoolLogoDisplay.src = logoUrl;
+    schoolMottoDisplay.textContent = motto;
+    uploadForm.style.display = 'none';
+    alert('School info updated successfully');
+  }catch(err){ console.error(err); alert('Failed to update school info'); }
+});
+
+// Load classes and calculate top class per level
+async function loadClasses(){
+  classesTableBody.innerHTML='';
+  const classesSnap = await getDocs(collection(db,`schools/${schoolId}/classes`));
+  let classPointsArr = [];
+  let levelMap = {}; 
+
+  for(const cls of classesSnap.docs){
+    const c = cls.data(); c.id = cls.id;
+    const level = c.level || 'Grade'; 
+    const pointsSnap = await getDocs(collection(db,`schools/${schoolId}/classes/${c.id}/points`));
+    let totalPoints = 0;
+    pointsSnap.forEach(p=>{ totalPoints += p.data().points || 0; });
+    c.totalPoints = totalPoints;
+    c.level = level;
+    classPointsArr.push(c);
+
+    if(!levelMap[level] || totalPoints > levelMap[level].maxPoints){
+      levelMap[level] = { maxPoints: totalPoints, topClass: c };
+    }
+  }
+
+  classPointsArr.forEach(c=>{
+    const tr = document.createElement('tr');
+    if(levelMap[c.level] && levelMap[c.level].topClass.id === c.id) tr.classList.add('highlight');
+    tr.innerHTML = `<td>${c.name}</td><td>${c.classTeacher||'—'}</td><td>${c.totalPoints}</td>
+      <td class="actions-cell"><button onclick="assignClassTeacher('${c.id}')">Assign Class Teacher</button></td>`;
+    classesTableBody.appendChild(tr);
+  });
+
+  const topPerLevel = Object.values(levelMap).map(l=>`${l.topClass.name} (${l.topClass.level})`).join(', ');
+  topClassEl.textContent = topPerLevel || '—';
+}
+
+// Load teachers
+async function loadTeachers(){
+  teachersTableBody.innerHTML='';
+  const teachersSnap = await getDocs(collection(db,`schools/${schoolId}/users`));
+  let teacherCount=0;
+  teachersSnap.forEach(t=>{
+    const data = t.data();
+    if(data.role !== 'school_admin'){
+      teacherCount++;
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${data.name}</td><td>${data.email}</td><td>${data.defaultClassId||'—'}</td>
+        <td class="actions-cell">
+          <button onclick="viewTeacher('${t.id}')">View Teacher</button>
+        </td>`;
+      teachersTableBody.appendChild(tr);
+    }
+  });
+  totalTeachersEl.textContent = teacherCount;
+}
+
+// Assign class teacher
+window.assignClassTeacher = async function(classId){
+  const teacherEmail = prompt('Enter teacher email to assign as class teacher:');
+  if(!teacherEmail) return;
+  try{
+    const teachersSnap = await getDocs(collection(db,`schools/${schoolId}/users`));
+    let teacherId = null;
+    teachersSnap.forEach(t=>{
+      const data = t.data();
+      if(data.email === teacherEmail){ teacherId=t.id; }
+    });
+    if(!teacherId){ alert('Teacher not found'); return; }
+    await updateDoc(doc(db,`schools/${schoolId}/classes`,classId), { classTeacher: teacherEmail });
+    await updateDoc(doc(db,`schools/${schoolId}/users`,teacherId), { defaultClassId: classId });
+    alert('Class teacher assigned successfully');
+    loadClasses(); loadTeachers();
+  }catch(err){ console.error(err); alert('Failed to assign teacher'); }
+}
+
+// View teacher
+window.viewTeacher = function(teacherId){
+  window.location.href = `teacher.html?schoolId=${encodeURIComponent(schoolId)}&teacherId=${encodeURIComponent(teacherId)}`;
+}
+</script>
+
+</body>
+</html>
+

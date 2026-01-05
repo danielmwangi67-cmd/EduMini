@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EduClass Mini - Login</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: Arial, sans-serif;
+    margin: 0;
+    padding: 0;
+    background: #f5f6fa;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+  }
+  .login-container {
+    background: white;
+    padding: 2rem;
+    border-radius: 10px;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+    width: 100%;
+    max-width: 400px;
+    transition: all 0.3s ease;
+  }
+  h2 {
+    text-align: center;
+    margin-bottom: 1.5rem;
+    color: #3498db;
+  }
+  input {
+    width: 100%;
+    padding: 0.7rem;
+    margin: 0.5rem 0;
+    border-radius: 5px;
+    border: 1px solid #ccc;
+    font-size: 1rem;
+  }
+  button {
+    width: 100%;
+    padding: 0.7rem;
+    margin-top: 1rem;
+    background: #3498db;
+    color: white;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 1rem;
+    transition: 0.2s;
+  }
+  button:hover {
+    background: #2980b9;
+  }
+  #errorMsg {
+    color: red;
+    text-align: center;
+    margin-top: 0.5rem;
+    font-size: 0.9rem;
+  }
+
+  /* Responsive */
+  @media (max-width: 500px) {
+    .login-container {
+      padding: 1.5rem;
+      margin: 0 1rem;
+    }
+    input, button {
+      font-size: 0.95rem;
+      padding: 0.6rem;
+    }
+  }
+</style>
+</head>
+<body>
+
+<div class="login-container">
+  <h2>EduClass Mini Login</h2>
+  <form id="loginForm">
+    <input type="email" id="email" placeholder="Email" required>
+    <input type="password" id="password" placeholder="Password" required>
+    <button type="submit">Login</button>
+    <div id="errorMsg"></div>
+  </form>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
+import { getAuth, signInWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
+
+// Firebase config
+const firebaseConfig = {
+  apiKey: "AIzaSyBh02oB7SE8OxPUjkTYbWx9hDUpgvSK7dI",
+  authDomain: "educlass-mini.firebaseapp.com",
+  projectId: "educlass-mini",
+  storageBucket: "educlass-mini.firebasestorage.app",
+  messagingSenderId: "20173780614",
+  appId: "1:20173780614:web:08abbe19ca2cf0af4a4307",
+  measurementId: "G-YNBL6N1L9H"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+const auth = getAuth(app);
+
+const loginForm = document.getElementById('loginForm');
+const errorMsg = document.getElementById('errorMsg');
+
+loginForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  errorMsg.innerText = '';
+  const email = document.getElementById('email').value.trim();
+  const password = document.getElementById('password').value.trim();
+
+  try {
+    const userCredential = await signInWithEmailAndPassword(auth, email, password);
+    const user = userCredential.user;
+
+    // Use top-level 'users' collection for all users
+    const userRef = doc(db, 'users', user.uid);
+    const userSnap = await getDoc(userRef);
+    if (!userSnap.exists()) throw new Error('User not found in database.');
+
+    const userData = userSnap.data();
+
+    // Redirect based on role
+    let redirectPage = '';
+    switch(userData.role){
+      case 'super_admin': redirectPage = 'super_admin.html'; break;
+      case 'teacher': redirectPage = 'teacher.html'; break;
+      case 'student': redirectPage = 'student.html'; break;
+      case 'parent': redirectPage = 'parent.html'; break;
+      case 'principal': redirectPage = 'principal.html'; break;
+      default: redirectPage = 'login.html';
+    }
+
+    window.location.href = redirectPage;
+
+  } catch(err) {
+    console.error(err);
+    if (err.code === 'auth/wrong-password') {
+      errorMsg.innerText = 'Incorrect password.';
+    } else if (err.code === 'auth/user-not-found') {
+      errorMsg.innerText = 'No account found with this email.';
+    } else {
+      errorMsg.innerText = err.message || "Login failed. Check credentials.";
+    }
+  }
+});
+</script>
+
+</body>
+</html>
+
+

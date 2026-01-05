@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>EduClass Mini - Super Admin</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: Arial, sans-serif; margin:0; padding:0; background:#f5f7fb; color:#111827; }
+  header { background:#2563eb; color:white; padding:1rem; display:flex; justify-content:space-between; align-items:center; }
+  header h1 { margin:0; font-size:1.1rem; }
+  header .actions { display:flex; gap:0.5rem; align-items:center; }
+  header button { background:#fff; color:#2563eb; border:none; padding:0.4rem 0.7rem; border-radius:6px; cursor:pointer; font-weight:600; }
+  header button:hover { opacity:0.95; transform:translateY(-1px); }
+
+  .container { padding:1rem; max-width:1200px; margin:1rem auto; }
+
+  .section { background:white; border-radius:10px; padding:1rem; margin-bottom:1rem; box-shadow:0 6px 18px rgba(13,38,76,0.05); }
+  .section h2 { margin:0 0 0.75rem 0; font-size:1.05rem; }
+
+  .controls { display:flex; gap:0.5rem; align-items:center; margin-bottom:0.75rem; flex-wrap:wrap; }
+  .controls input[type="search"] { padding:0.45rem 0.6rem; border-radius:8px; border:1px solid #d1d5db; width:280px; }
+  .controls .info { color:#6b7280; font-size:0.9rem; margin-left:auto; }
+
+  table { width:100%; border-collapse: collapse; font-size:0.95rem; }
+  thead th { text-align:left; background:#2563eb; color:white; padding:0.65rem; border-top-left-radius:8px; border-top-right-radius:8px; }
+  tbody tr:nth-child(even) { background:#fbfdff; }
+  tbody tr:hover { background:#e6f2ff; }
+  td, th { padding:0.6rem; border-bottom:1px solid #eef2f7; vertical-align:middle; }
+  .actions-cell button { margin-right:6px; padding:0.4rem 0.6rem; border-radius:6px; border:none; cursor:pointer; font-weight:600; }
+  .btn-approve { background:#10b981; color:white; }
+  .btn-reject { background:#ef4444; color:white; }
+  .btn-manage { background:#2563eb; color:white; }
+  .btn-renew { background:#f59e0b; color:white; }
+
+  .pagination { margin-top:0.75rem; display:flex; gap:0.3rem; flex-wrap:wrap; }
+  .pagination button { padding:0.4rem 0.6rem; border-radius:6px; border:1px solid #e6eefb; background:white; cursor:pointer; }
+  .pagination button.active { background:#2563eb; color:white; border-color:#2563eb; }
+
+  @media (max-width:800px){
+    .controls input[type="search"] { width:100%; }
+    table, thead, tbody, th, td, tr { display:block; }
+    thead { display:none; }
+    tbody tr { margin-bottom:0.75rem; border-radius:8px; overflow:hidden; box-shadow:0 6px 18px rgba(13,38,76,0.03); }
+    td { display:flex; justify-content:space-between; padding:0.6rem; border-bottom:none; }
+    td .label { color:#6b7280; font-size:0.85rem; }
+    td .value { font-weight:600; max-width:65%; text-align:right; }
+    .actions-cell { display:flex; gap:0.4rem; margin-top:0.5rem; }
+  }
+
+  .note { color:#6b7280; font-size:0.9rem; margin-top:0.4rem; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>EduClass Mini — Super Admin</h1>
+  <div class="actions">
+    <div id="currentAdmin" style="font-weight:600"></div>
+    <button id="logoutBtn">Logout</button>
+  </div>
+</header>
+
+<div class="container">
+
+  <div class="section" id="pendingSection">
+    <h2>Pending Schools</h2>
+    <div class="controls">
+      <input type="search" id="searchPending" placeholder="Search pending schools by name or admin..." />
+      <div class="info">Showing <span id="pendingCount">0</span> pending</div>
+    </div>
+
+    <table id="pendingTable" aria-live="polite">
+      <thead>
+        <tr><th>School</th><th>Admin</th><th>Email</th><th>Action</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+
+    <div class="pagination" id="pendingPagination"></div>
+  </div>
+
+  <div class="section" id="approvedSection">
+    <h2>Approved Schools</h2>
+    <div class="controls">
+      <input type="search" id="searchApproved" placeholder="Search approved schools by name or admin..." />
+      <div class="info">Showing <span id="approvedCount">0</span> approved</div>
+    </div>
+
+    <table id="approvedTable" aria-live="polite">
+      <thead>
+        <tr><th>School</th><th>Admin</th><th>Email</th><th>Subscription</th><th>Action</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+
+    <div class="pagination" id="approvedPagination"></div>
+  </div>
+
+  <div class="note">
+    Tip: Approving a school runs automatic setup — creates `users`, `classes`, and `settings` in Firestore.  
+    **No password email is sent because the admin now sets a password during registration.**
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+import { getFirestore, collection, getDocs, doc, updateDoc, setDoc, addDoc } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
+import { getAuth, signOut } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
+
+// Firebase config
+const firebaseConfig = {
+  apiKey: "AIzaSyBh02oB7SE8OxPUjkTYbWx9hDUpgvSK7dI",
+  authDomain: "educlass-mini.firebaseapp.com",
+  projectId: "educlass-mini",
+  storageBucket: "educlass-mini.firebasestorage.app",
+  messagingSenderId: "20173780614",
+  appId: "1:20173780614:web:08abbe19ca2cf0af4a4307",
+  measurementId: "G-YNBL6N1L9H"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+const auth = getAuth(app);
+
+// DOM Elements
+const logoutBtn = document.getElementById('logoutBtn');
+const currentAdminEl = document.getElementById('currentAdmin');
+const pendingTableBody = document.querySelector('#pendingTable tbody');
+const approvedTableBody = document.querySelector('#approvedTable tbody');
+const searchPending = document.getElementById('searchPending');
+const searchApproved = document.getElementById('searchApproved');
+const pendingPagination = document.getElementById('pendingPagination');
+const approvedPagination = document.getElementById('approvedPagination');
+const pendingCountEl = document.getElementById('pendingCount');
+const approvedCountEl = document.getElementById('approvedCount');
+
+let pendingList = [], approvedList = [];
+let pendingPage = 1, approvedPage = 1;
+const PAGE_SIZE = 20;
+
+// Logout
+logoutBtn.addEventListener('click', async ()=>{
+  try { await signOut(auth); }
+  finally { window.location.href='index.html'; }
+});
+
+// Load user
+auth.onAuthStateChanged(async user=>{
+  if(!user){ window.location.href='index.html'; return; }
+  currentAdminEl.textContent = user.email || 'Super Admin';
+  loadPendingSchools();
+  loadApprovedSchools();
+});
+
+// Load pending schools
+async function loadPendingSchools(){
+  const snap = await getDocs(collection(db,'schools'));
+  pendingList = [];
+  snap.forEach(d=>{
+    const data=d.data(); data.id=d.id;
+    if(data.status==='pending') pendingList.push(data);
+  });
+  pendingPage=1;
+  renderPending();
+}
+
+// Load approved schools
+async function loadApprovedSchools(){
+  const snap = await getDocs(collection(db,'schools'));
+  approvedList = [];
+  snap.forEach(d=>{
+    const data=d.data(); data.id=d.id;
+    if(data.status==='approved') approvedList.push(data);
+  });
+  approvedPage=1;
+  renderApproved();
+}
+
+// Render pending
+function renderPending(){
+  const q = (searchPending.value||'').toLowerCase();
+  const filtered = pendingList.filter(s =>
+    s.name?.toLowerCase().includes(q) ||
+    s.adminName?.toLowerCase().includes(q) ||
+    s.adminEmail?.toLowerCase().includes(q)
+  );
+
+  pendingCountEl.textContent = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(filtered.length/PAGE_SIZE));
+  if(pendingPage > totalPages) pendingPage = totalPages;
+
+  const start = (pendingPage-1)*PAGE_SIZE;
+  const pageItems = filtered.slice(start, start+PAGE_SIZE);
+  pendingTableBody.innerHTML = '';
+
+  pageItems.forEach(s=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`
+      <td>${s.name||''}</td>
+      <td>${s.adminName||''}</td>
+      <td>${s.adminEmail||''}</td>
+      <td class="actions-cell">
+        <button class="btn-approve">Approve</button>
+        <button class="btn-reject">Reject</button>
+      </td>
+    `;
+    tr.querySelector('.btn-approve').addEventListener('click',()=>approveFlow(s));
+    tr.querySelector('.btn-reject').addEventListener('click',()=>rejectSchool(s.id));
+    pendingTableBody.appendChild(tr);
+  });
+
+  pendingPagination.innerHTML = paginationHtml(totalPages, pendingPage);
+}
+
+// Render approved
+function renderApproved(){
+  const q = (searchApproved.value||'').toLowerCase();
+  const filtered = approvedList.filter(s =>
+    s.name?.toLowerCase().includes(q) ||
+    s.adminName?.toLowerCase().includes(q) ||
+    s.adminEmail?.toLowerCase().includes(q)
+  );
+
+  approvedCountEl.textContent = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(filtered.length/PAGE_SIZE));
+  if(approvedPage>totalPages) approvedPage = totalPages;
+
+  const start = (approvedPage-1)*PAGE_SIZE;
+  const pageItems = filtered.slice(start,start+PAGE_SIZE);
+  approvedTableBody.innerHTML = '';
+
+  pageItems.forEach(s=>{
+    const expiryStr = s.subscriptionExpiry ? new Date(s.subscriptionExpiry).toLocaleDateString() : '—';
+    const active = s.subscriptionExpiry && new Date()<new Date(s.subscriptionExpiry)
+      ? 'Active'
+      : 'Inactive';
+
+    const tr = document.createElement('tr');
+    tr.innerHTML=`
+      <td>${s.name||''}</td>
+      <td>${s.adminName||''}</td>
+      <td>${s.adminEmail||''}</td>
+      <td>${active} (Expires: ${expiryStr})</td>
+      <td class="actions-cell">
+        <button class="btn-manage">Manage</button>
+        <button class="btn-renew">Renew</button>
+      </td>
+    `;
+
+    tr.querySelector('.btn-manage').addEventListener('click',()=>loadSchoolDashboard(s.id));
+    tr.querySelector('.btn-renew').addEventListener('click',()=>renewSubscription(s.id));
+    approvedTableBody.appendChild(tr);
+  });
+
+  approvedPagination.innerHTML = paginationHtml(totalPages, approvedPage);
+}
+
+// Pagination helper
+function paginationHtml(total,current){
+  if(total<=1) return '';
+  let html='';
+  if(current>1) html+=`<button data-page="${current-1}">Prev</button>`;
+  for(let i=1;i<=total;i++){
+    html+=`<button class="${i===current?'active':''}" data-page="${i}">${i}</button>`;
+  }
+  if(current<total) html+=`<button data-page="${current+1}">Next</button>`;
+  return html;
+}
+
+// Pagination clicks
+document.addEventListener('click',ev=>{
+  const btn=ev.target.closest('button[data-page]');
+  if(!btn) return;
+  const page = Number(btn.getAttribute('data-page'));
+  if(btn.closest('#pendingPagination')) { pendingPage = page; renderPending(); }
+  if(btn.closest('#approvedPagination')) { approvedPage = page; renderApproved(); }
+});
+
+// Search inputs
+searchPending.addEventListener('input',()=>{ pendingPage=1; renderPending(); });
+searchApproved.addEventListener('input',()=>{ approvedPage=1; renderApproved(); });
+
+// Approve school
+async function approveFlow(school){
+  if(!confirm(`Approve "${school.name}"?`)) return;
+  try{
+    const expiry=new Date();
+    expiry.setFullYear(expiry.getFullYear()+1);
+
+    await updateDoc(doc(db,'schools',school.id),{
+      status:'approved',
+      subscriptionExpiry:expiry.toISOString()
+    });
+
+    await automaticSetupForSchool(school.id,school);
+
+    alert(`School approved successfully.`);
+    loadPendingSchools();
+    loadApprovedSchools();
+
+  }catch(err){
+    console.error(err);
+    alert('Failed to approve school.');
+  }
+}
+
+// Automatic Firestore setup (NO EMAIL SENT)
+async function automaticSetupForSchool(schoolId,schoolData={}){
+  try{
+    // 1) Settings
+    await setDoc(doc(db,`schools/${schoolId}/meta`,'settings'),{
+      schoolName: schoolData.name||'',
+      createdAt:(new Date()).toISOString(),
+      subscriptionPlan:'annual',
+      timezone:'Africa/Nairobi',
+      locale:'en-KE',
+      onboardingComplete:false
+    });
+
+    // 2) Default class
+    const classesCol = collection(db,`schools/${schoolId}/classes`);
+    const classDoc = await addDoc(classesCol,{
+      name:'Form 1 / Class 1',
+      subjectIds:['English','Maths','Science'],
+      createdAt:(new Date()).toISOString()
+    });
+
+    // 3) Admin user doc
+    const usersCol = collection(db,`schools/${schoolId}/users`);
+    await addDoc(usersCol,{
+      name: schoolData.adminName||'Admin',
+      email: schoolData.adminEmail||'',
+      role:'school_admin',
+      phone:schoolData.phone||'',
+      createdAt:(new Date()).toISOString(),
+      linkedAuthUid: schoolId, // admin created at registration
+      defaultClassId: classDoc.id
+    });
+
+  }catch(err){
+    console.error('Setup error:', err);
+    throw err;
+  }
+}
+
+// Reject school
+async function rejectSchool(id){
+  if(!confirm('Reject this registration?')) return;
+  try{
+    await updateDoc(doc(db,'schools',id),{status:'rejected'});
+    alert('School rejected');
+    loadPendingSchools();
+  }catch(err){
+    console.error(err);
+    alert('Failed to reject.');
+  }
+}
+
+// Renew subscription
+async function renewSubscription(id){
+  if(!confirm('Renew subscription for 1 year?')) return;
+  try{
+    const newExpiry=new Date();
+    newExpiry.setFullYear(newExpiry.getFullYear()+1);
+
+    await updateDoc(doc(db,'schools',id),{
+      subscriptionExpiry:newExpiry.toISOString()
+    });
+
+    alert('Renewed');
+    loadApprovedSchools();
+  }catch(err){
+    console.error(err);
+    alert('Failed to renew');
+  }
+}
+
+// Manage school
+function loadSchoolDashboard(id){
+  window.location.href=`school_admin.html?schoolId=${encodeURIComponent(id)}`;
+}
+
+</script>
+</body>
+</html>
+
+
+
+
+

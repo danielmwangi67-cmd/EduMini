@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EduClass Mini - Principal Dashboard</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chart.js">
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: Arial, sans-serif; margin:0; padding:0; background:#f5f7fb; color:#111827; }
+  header { background:#1d4ed8; color:white; padding:1rem; display:flex; justify-content:space-between; align-items:center; }
+  header h1 { margin:0; font-size:1.5rem; }
+  header .actions { display:flex; gap:0.5rem; align-items:center; }
+  header button { background:#fff; color:#1d4ed8; border:none; padding:0.5rem 0.8rem; border-radius:6px; cursor:pointer; font-weight:600; }
+  header button:hover { opacity:0.9; }
+
+  .container { padding:1rem; max-width:1400px; margin:1rem auto; }
+
+  .cards { display:flex; gap:1rem; flex-wrap:wrap; margin-bottom:1rem; }
+  .card { background:white; flex:1; padding:1rem; border-radius:10px; box-shadow:0 6px 18px rgba(13,38,76,0.05); text-align:center; min-width:150px; }
+
+  .section { background:white; border-radius:10px; padding:1rem; margin-bottom:1rem; box-shadow:0 6px 18px rgba(13,38,76,0.05); }
+
+  table { width:100%; border-collapse: collapse; font-size:0.95rem; margin-top:0.5rem; }
+  thead th { text-align:left; background:#1d4ed8; color:white; padding:0.65rem; border-top-left-radius:8px; border-top-right-radius:8px; }
+  tbody tr:nth-child(even) { background:#fbfdff; }
+  td, th { padding:0.6rem; border-bottom:1px solid #eef2f7; }
+
+  .highlight { background:#10b98133; }
+
+  canvas { max-width:100%; }
+
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Principal Dashboard - <span id="schoolName">School Name</span></h1>
+  <div class="actions">
+    <span id="currentAdmin">Admin</span>
+    <button id="logoutBtn">Logout</button>
+  </div>
+</header>
+
+<div class="container">
+
+  <!-- Summary Cards -->
+  <div class="cards" id="dashboardCards">
+    <div class="card">Total Students: <span id="totalStudents">0</span></div>
+    <div class="card">Total Teachers: <span id="totalTeachers">0</span></div>
+    <div class="card">Total Classes: <span id="totalClasses">0</span></div>
+    <div class="card">Most Disciplined Class: <span id="topClass">—</span></div>
+  </div>
+
+  <!-- Classes Table -->
+  <div class="section">
+    <h2>Classes Overview</h2>
+    <table id="classesTable">
+      <thead>
+        <tr>
+          <th>Class Name</th>
+          <th>Class Teacher</th>
+          <th>Total Points</th>
+          <th>Attendance %</th>
+          <th>Homework %</th>
+          <th>Behaviour Alerts</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <!-- Top Teachers Chart -->
+  <div class="section">
+    <h2>Top 3 Performing Teachers</h2>
+    <canvas id="topTeachersChart" height="120"></canvas>
+  </div>
+
+  <!-- School-wide Comparison -->
+  <div class="section">
+    <h2>School-wide Class Comparison</h2>
+    <canvas id="schoolComparisonChart" height="150"></canvas>
+  </div>
+
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+import { getFirestore, collection, getDocs, doc, getDoc } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
+import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
+
+// Firebase config
+const firebaseConfig = {
+  apiKey: "AIzaSyBh02oB7SE8OxPUjkTYbWx9hDUpgvSK7dI",
+  authDomain: "educlass-mini.firebaseapp.com",
+  projectId: "educlass-mini",
+  storageBucket: "educlass-mini.firebasestorage.app",
+  messagingSenderId: "20173780614",
+  appId: "1:20173780614:web:08abbe19ca2cf0af4a4307"
+};
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+const auth = getAuth(app);
+
+const logoutBtn = document.getElementById('logoutBtn');
+logoutBtn.addEventListener('click', async () => {
+  await signOut(auth);
+  window.location.href = 'index.html';
+});
+
+const currentAdminEl = document.getElementById('currentAdmin');
+const schoolNameEl = document.getElementById('schoolName');
+const totalStudentsEl = document.getElementById('totalStudents');
+const totalTeachersEl = document.getElementById('totalTeachers');
+const totalClassesEl = document.getElementById('totalClasses');
+const topClassEl = document.getElementById('topClass');
+const classesTableBody = document.querySelector('#classesTable tbody');
+
+let topTeachersChart, schoolComparisonChart;
+let schoolId = new URLSearchParams(window.location.search).get('schoolId');
+
+// Load principal dashboard
+onAuthStateChanged(auth, async user=>{
+  if(!user) { window.location.href='index.html'; return; }
+  currentAdminEl.textContent = user.email;
+
+  if(!schoolId){ alert('No school selected'); return; }
+
+  const schoolDoc = await getDoc(doc(db,'schools',schoolId));
+  if(schoolDoc.exists()){
+    schoolNameEl.textContent = schoolDoc.data().name || 'School Name';
+  }
+
+  await loadDashboard();
+});
+
+async function loadDashboard(){
+  const classesSnap = await getDocs(collection(db,`schools/${schoolId}/classes`));
+  let classMetrics = [];
+  let totalStudents=0, totalTeachers=0;
+
+  classesTableBody.innerHTML = '';
+  for(const cls of classesSnap.docs){
+    const c = cls.data();
+    c.id = cls.id;
+
+    // Get students count and points
+    const pointsSnap = await getDocs(collection(db,`schools/${schoolId}/classes/${c.id}/points`));
+    let totalPoints=0;
+    pointsSnap.forEach(p=> totalPoints += p.data().points || 0);
+    c.totalPoints = totalPoints;
+
+    // Attendance and homework %
+    let attendanceCount=0, homeworkCompletedCount=0, behaviourCount=0, studentCount=0;
+    const studentsSnap = await getDocs(collection(db,`schools/${schoolId}/classes/${c.id}/students`));
+    studentsSnap.forEach(s=>{
+      const sd = s.data();
+      studentCount++;
+      if(sd.attendance) attendanceCount += Object.values(sd.attendance).filter(v=>'present'===v).length;
+      if(sd.homework) homeworkCompletedCount += sd.homework.filter(hw=>hw.status==='completed').length;
+      if(sd.behaviour) behaviourCount += sd.behaviour.length;
+    });
+    c.attendancePercent = studentCount?Math.round((attendanceCount/studentCount)*100):0;
+    c.homeworkPercent = studentCount?Math.round((homeworkCompletedCount/studentCount)*100):0;
+    c.behaviourCount = behaviourCount;
+
+    classMetrics.push(c);
+    totalStudents += studentCount;
+  }
+
+  // Count teachers
+  const teachersSnap = await getDocs(collection(db,`schools/${schoolId}/users`));
+  teachersSnap.forEach(t=>{
+    if(t.data().role!=='school_admin') totalTeachers++;
+  });
+
+  // Update summary
+  totalStudentsEl.textContent = totalStudents;
+  totalTeachersEl.textContent = totalTeachers;
+  totalClassesEl.textContent = classesSnap.size;
+
+  // Highlight most disciplined class (highest points)
+  let maxPoints = Math.max(...classMetrics.map(c=>c.totalPoints));
+  topClassEl.textContent = classMetrics.find(c=>c.totalPoints===maxPoints)?.name || '—';
+
+  // Populate classes table
+  classMetrics.forEach(c=>{
+    const tr = document.createElement('tr');
+    if(c.totalPoints===maxPoints) tr.classList.add('highlight');
+    tr.innerHTML = `
+      <td>${c.name}</td>
+      <td>${c.classTeacher||'—'}</td>
+      <td>${c.totalPoints}</td>
+      <td>${c.attendancePercent}%</td>
+      <td>${c.homeworkPercent}%</td>
+      <td>${c.behaviourCount}</td>
+    `;
+    classesTableBody.appendChild(tr);
+  });
+
+  renderCharts(classMetrics);
+}
+
+// Render Charts
+function renderCharts(classMetrics){
+  // Top 3 teachers by class points
+  const teacherMap = {};
+  classMetrics.forEach(c=>{
+    const teacher = c.classTeacher || 'Unassigned';
+    if(!teacherMap[teacher]) teacherMap[teacher]=0;
+    teacherMap[teacher] += c.totalPoints;
+  });
+  const sortedTeachers = Object.entries(teacherMap).sort((a,b)=>b[1]-a[1]).slice(0,3);
+  const teacherLabels = sortedTeachers.map(t=>t[0]);
+  const teacherScores = sortedTeachers.map(t=>t[1]);
+
+  const ctx = document.getElementById('topTeachersChart').getContext('2d');
+  if(topTeachersChart) topTeachersChart.destroy();
+  topTeachersChart = new Chart(ctx,{
+    type:'bar',
+    data:{ labels: teacherLabels, datasets:[{ label:'Performance Score', data: teacherScores, backgroundColor:'#f59e0b' }] },
+    options:{ indexAxis:'y', responsive:true, plugins:{ legend:{ display:false } }, scales:{ x:{ beginAtZero:true } } }
+  });
+
+  // School-wide comparison
+  const ctx2 = document.getElementById('schoolComparisonChart').getContext('2d');
+  if(schoolComparisonChart) schoolComparisonChart.destroy();
+  schoolComparisonChart = new Chart(ctx2,{
+    type:'bar',
+    data:{
+      labels: classMetrics.map(c=>c.name),
+      datasets:[
+        { label:'Attendance %', data: classMetrics.map(c=>c.attendancePercent), backgroundColor:'#2563eb' },
+        { label:'Homework %', data: classMetrics.map(c=>c.homeworkPercent), backgroundColor:'#10b981' },
+        { label:'Behaviour Alerts', data: classMetrics.map(c=>c.behaviourCount), backgroundColor:'#ef4444' }
+      ]
+    },
+    options:{ responsive:true, plugins:{ legend:{ position:'top' } }, scales:{ y:{ beginAtZero:true } } }
+  });
+}
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</body>
+</html>
+
+

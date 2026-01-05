@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EduClass Mini - Parent</title>
+<style>
+  body { font-family: Arial, sans-serif; margin:0; padding:0; background: #f5f6fa; }
+  header { background: #3498db; color: white; padding: 1rem; display:flex; justify-content:space-between; align-items:center; }
+  .cards { display:flex; gap:1rem; padding:1rem; flex-wrap:wrap; }
+  .card { background:white; padding:1rem; flex:1; border-radius:8px; box-shadow:0 2px 5px rgba(0,0,0,0.1); text-align:center; min-width:150px; }
+  .section { padding:1rem; background:white; margin:1rem; border-radius:8px; box-shadow:0 2px 5px rgba(0,0,0,0.1); }
+  input, select, textarea { padding:0.5rem; width:100%; margin:0.3rem 0; border-radius:5px; border:1px solid #ccc; }
+  button { background:#3498db; color:white; padding:0.5rem 1rem; border:none; border-radius:5px; cursor:pointer; margin-top:0.3rem; }
+  button:hover { background:#2980b9; }
+  h4 { margin-top:0; }
+  #notificationsList div { margin-bottom:0.5rem; }
+</style>
+</head>
+<body>
+
+<header>
+  <div>EduClass Mini - <span id="userName">User</span></div>
+  <div><button id="logoutBtn">Logout</button></div>
+</header>
+
+<div class="section" id="studentHomeworkSection">
+  <h3>My Homework</h3>
+  <div id="studentHomeworkList"></div>
+</div>
+
+<div class="section" id="parentFeedbackSection">
+  <h3>Submit Feedback</h3>
+  <form id="feedbackForm">
+    <label>Type</label>
+    <select name="type" required>
+      <option value="Homework">Homework</option>
+      <option value="Behaviour">Behaviour</option>
+      <option value="Progress">Progress</option>
+    </select>
+    <label>Message</label>
+    <textarea name="message" placeholder="Write your feedback" required></textarea>
+    <button type="submit">Submit Feedback</button>
+  </form>
+</div>
+
+<div class="section" id="notificationsSection">
+  <h3>Notifications</h3>
+  <div id="notificationsList"></div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+import { getAnalytics } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-analytics.js";
+import { getFirestore, collection, getDocs, doc, getDoc, updateDoc, arrayUnion, onSnapshot, setDoc } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
+import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
+
+// Firebase config
+const firebaseConfig = {
+  apiKey: "AIzaSyBh02oB7SE8OxPUjkTYbWx9hDUpgvSK7dI",
+  authDomain: "educlass-mini.firebaseapp.com",
+  projectId: "educlass-mini",
+  storageBucket: "educlass-mini.firebasestorage.app",
+  messagingSenderId: "20173780614",
+  appId: "1:20173780614:web:08abbe19ca2cf0af4a4307",
+  measurementId: "G-YNBL6N1L9H"
+};
+
+const app = initializeApp(firebaseConfig);
+const analytics = getAnalytics(app);
+const db = getFirestore(app);
+const auth = getAuth(app);
+
+const logoutBtn = document.getElementById('logoutBtn');
+logoutBtn.addEventListener('click', () => {
+  signOut(auth)
+    .then(() => {
+      window.location.href = 'index.html'; // redirect to login page
+    })
+    .catch(err => {
+      console.error("Logout failed:", err);
+      alert("Failed to log out. Try again.");
+    });
+});
+
+const feedbackForm = document.getElementById('feedbackForm');
+const studentHomeworkList = document.getElementById('studentHomeworkList');
+const notificationsListDiv = document.getElementById('notificationsList');
+
+// Load user
+onAuthStateChanged(auth, async (user) => {
+  if(!user) return;
+  const userRef = doc(db,'schools/school1/users',user.uid);
+  const userSnap = await getDoc(userRef);
+  if(!userSnap.exists()){ alert("User not found"); return; }
+  const userData = userSnap.data();
+  document.getElementById('userName').innerText = userData.name;
+
+  if(userData.role === "student"){
+    loadStudentHomework(user.uid, userData.classId);
+    setupRealtimeNotifications(user.uid, userData.classId);
+    document.getElementById('parentFeedbackSection').style.display = 'none';
+  } else if(userData.role === "parent"){
+    setupRealtimeNotifications(userData.childId, userData.classId);
+  }
+});
+
+// Student Homework View
+async function loadStudentHomework(studentId, classId){
+  studentHomeworkList.innerHTML='';
+  const hwCol = collection(db,'schools/school1/homework');
+  const hwSnap = await getDocs(hwCol);
+
+  hwSnap.forEach(hwDoc=>{
+    const hw = hwDoc.data();
+    if(hw.classId===classId){
+      const done = hw.studentsCompleted && hw.studentsCompleted.includes(studentId);
+      const hwDiv = document.createElement('div');
+      hwDiv.classList.add('section');
+      hwDiv.innerHTML = `<h4>${hw.subjectId} - Due: ${hw.dueDate}</h4>
+        <p>${hw.description}</p>
+        <p>Status: ${done?"Completed":"Pending"}</p>`;
+      if(!done){
+        const btn = document.createElement('button');
+        btn.innerText="Mark as Done";
+        btn.addEventListener('click', async ()=>{
+          const hwRef = doc(db,'schools/school1/homework', hwDoc.id);
+          await updateDoc(hwRef, { studentsCompleted: arrayUnion(studentId) });
+          alert("Homework marked as done!");
+          loadStudentHomework(studentId,classId);
+        });
+        hwDiv.appendChild(btn);
+      }
+      studentHomeworkList.appendChild(hwDiv);
+    }
+  });
+}
+
+// Parent feedback submission
+feedbackForm.addEventListener('submit', async e=>{
+  e.preventDefault();
+  const user = auth.currentUser;
+  if(!user){ alert("Please log in"); return; }
+  const userRef = doc(db,'schools/school1/users',user.uid);
+  const userSnap = await getDoc(userRef);
+  const userData = userSnap.data();
+  if(userData.role!=="parent"){ alert("Only parents can submit feedback"); return; }
+  const feedbackData = {
+    parentId:user.uid,
+    studentId:userData.childId,
+    classId:userData.classId,
+    message:feedbackForm.message.value,
+    type:feedbackForm.type.value,
+    timestamp:new Date().toISOString()
+  };
+  const fbRef = doc(collection(db,'schools/school1/feedback'));
+  await setDoc(fbRef,feedbackData);
+  alert("Feedback submitted successfully!");
+  feedbackForm.reset();
+});
+
+// Show notification with "Mark as Read"
+function showNotification(message, docRef, fieldPath){
+  const notif = document.createElement('div');
+  notif.classList.add('section');
+  notif.style.background="#f1c40f";
+  notif.style.display="flex";
+  notif.style.justifyContent="space-between";
+  notif.style.alignItems="center";
+
+  const msgDiv = document.createElement('div');
+  msgDiv.innerText = message;
+
+  const markReadBtn = document.createElement('button');
+  markReadBtn.innerText="Mark as Read";
+  markReadBtn.style.background="#27ae60";
+  markReadBtn.addEventListener('click', async ()=>{
+    await updateDoc(docRef,{ [fieldPath]: true });
+    notif.remove();
+  });
+
+  notif.appendChild(msgDiv);
+  notif.appendChild(markReadBtn);
+  notificationsListDiv.prepend(notif);
+}
+
+// Realtime notifications
+async function setupRealtimeNotifications(studentId, classId){
+  const studentRef = doc(db,'schools/school1/students',studentId);
+  const hwCol = collection(db,'schools/school1/homework');
+
+  // Homework notifications
+  onSnapshot(hwCol, snapshot=>{
+    snapshot.docChanges().forEach(change=>{
+      const hw = change.doc.data();
+      if(hw.classId === classId){
+        if(change.type==="added" && (!hw.studentsCompleted || !hw.studentsCompleted.includes(studentId))){
+          showNotification(`New Homework: ${hw.subjectId}, Due: ${hw.dueDate}`, doc(db,'schools/school1/homework',change.doc.id),'studentsCompleted');
+        }
+      }
+    });
+  });
+
+  // Behaviour notifications
+  onSnapshot(studentRef, studentSnap=>{
+    if(!studentSnap.exists()) return;
+    const studentData = studentSnap.data();
+    if(studentData.behaviour){
+      studentData.behaviour.forEach((b,idx)=>{
+        if(!b.notified){
+          showNotification(`New Behaviour Note: ${b.note}`, studentRef, `behaviour.${idx}.notified`);
+        }
+      });
+    }
+  });
+
+  // Progress notifications
+  onSnapshot(studentRef, studentSnap=>{
+    if(!studentSnap.exists()) return;
+    const studentData = studentSnap.data();
+    if(studentData.subjectsProgress){
+      Object.entries(studentData.subjectsProgress).forEach(([subject,records])=>{
+        const latest = records[records.length-1];
+        if(latest && !latest.notified){
+          showNotification(`New Progress in ${subject}: Marks - ${latest.marks}`, studentRef, `subjectsProgress.${subject}.${records.length-1}.notified`);
+        }
+      });
+    }
+  });
+}
+</script>
+
+</body>
+</html>

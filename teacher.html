@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EduClass Mini</title>
+<style>
+  body { font-family: Arial, sans-serif; margin:0; padding:0; background: #f5f6fa; }
+  header { background: #3498db; color: white; padding: 1rem; display:flex; justify-content:space-between; align-items:center; }
+  .cards { display:flex; gap:1rem; padding:1rem; flex-wrap:wrap; }
+  .card { background:white; padding:1rem; flex:1; border-radius:8px; box-shadow:0 2px 5px rgba(0,0,0,0.1); text-align:center; min-width:150px; }
+  .class-tabs { display:flex; gap:0.5rem; padding:1rem; overflow-x:auto; }
+  .class-tab { background:#2ecc71; color:white; padding:0.5rem 1rem; border-radius:5px; cursor:pointer; white-space:nowrap; }
+  .section { padding:1rem; background:white; margin:1rem; border-radius:8px; box-shadow:0 2px 5px rgba(0,0,0,0.1); }
+  input, select, textarea { padding:0.5rem; width:100%; margin:0.3rem 0; border-radius:5px; border:1px solid #ccc; }
+  button { background:#3498db; color:white; padding:0.5rem 1rem; border:none; border-radius:5px; cursor:pointer; margin-top:0.3rem; }
+  button:hover { background:#2980b9; }
+  h4 { margin-top:0; }
+  .proofBox { background:#ecf0f1; padding:0.5rem; border-radius:5px; margin-top:0.3rem; }
+  #feedbackFilters label, #feedbackFilters input, #feedbackFilters select { display:block; margin:0.3rem 0; }
+</style>
+</head>
+<body>
+
+<header>
+  <div>EduClass Mini - <span id="userName">User</span></div>
+  <div><button id="logoutBtn">Logout</button></div>
+</header>
+
+<div class="cards" id="dashboardCards">
+  <div class="card">Total Students: <span id="totalStudents">0</span></div>
+  <div class="card">Attendance Today: <span id="attendanceToday">0%</span></div>
+  <div class="card">Homework Pending: <span id="homeworkPending">0</span></div>
+  <div class="card">Behaviour Alerts: <span id="behaviourAlerts">0</span></div>
+</div>
+
+<div class="class-tabs" id="classTabs"></div>
+
+<div class="section" id="studentSection">
+  <h3>Students & Progress</h3>
+  <div id="studentsList"></div>
+</div>
+
+<div class="section" id="homeworkSection">
+  <h3>Assign Homework</h3>
+  <form id="homeworkForm">
+    <label>Subject</label>
+    <select name="subject" required></select>
+    <label>Description</label>
+    <textarea name="description" placeholder="Homework description" required></textarea>
+    <label>Due Date</label>
+    <input type="date" name="dueDate" required>
+    <button type="submit">Assign Homework</button>
+  </form>
+</div>
+
+<div class="section" id="studentHomeworkSection">
+  <h3>My Homework</h3>
+  <div id="studentHomeworkList"></div>
+</div>
+
+<div class="section" id="parentFeedbackSection">
+  <h3>Submit Feedback</h3>
+  <form id="feedbackForm">
+    <label>Type</label>
+    <select name="type" required>
+      <option value="Homework">Homework</option>
+      <option value="Behaviour">Behaviour</option>
+      <option value="Progress">Progress</option>
+    </select>
+    <label>Message</label>
+    <textarea name="message" placeholder="Write your feedback" required></textarea>
+    <button type="submit">Submit Feedback</button>
+  </form>
+</div>
+
+<div class="section" id="feedbackFilters">
+  <h4>Filter Feedback</h4>
+  <label>Student ID</label>
+  <input type="text" id="filterStudent" placeholder="Enter Student ID">
+  
+  <label>Type</label>
+  <select id="filterType">
+    <option value="">All</option>
+    <option value="Homework">Homework</option>
+    <option value="Behaviour">Behaviour</option>
+    <option value="Progress">Progress</option>
+  </select>
+  
+  <label>Date From</label>
+  <input type="date" id="filterFrom">
+  
+  <label>Date To</label>
+  <input type="date" id="filterTo">
+  
+  <button id="applyFilters">Apply Filters</button>
+  <button id="clearFilters">Clear Filters</button>
+</div>
+
+<div class="section" id="feedbackListSection">
+  <h3>Parent Feedback</h3>
+  <div id="feedbackList"></div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+import { getFirestore, collection, getDocs, doc, getDoc, updateDoc, arrayUnion, setDoc } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
+import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
+
+// Firebase config
+const firebaseConfig = {
+  apiKey: "AIzaSyBh02oB7SE8OxPUjkTYbWx9hDUpgvSK7dI",
+  authDomain: "educlass-mini.firebaseapp.com",
+  projectId: "educlass-mini",
+  storageBucket: "educlass-mini.firebasestorage.app",
+  messagingSenderId: "20173780614",
+  appId: "1:20173780614:web:08abbe19ca2cf0af4a4307"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+const auth = getAuth(app);
+
+const logoutBtn = document.getElementById('logoutBtn');
+logoutBtn.addEventListener('click', () => {
+  signOut(auth)
+    .then(() => {
+      window.location.href = 'index.html'; // redirect to login page
+    })
+    .catch(err => {
+      console.error("Logout failed:", err);
+      alert("Failed to log out. Try again.");
+    });
+});
+
+const homeworkForm = document.getElementById('homeworkForm');
+const subjectSelect = homeworkForm.subject;
+const feedbackForm = document.getElementById('feedbackForm');
+
+const filterStudent = document.getElementById('filterStudent');
+const filterType = document.getElementById('filterType');
+const filterFrom = document.getElementById('filterFrom');
+const filterTo = document.getElementById('filterTo');
+const applyFiltersBtn = document.getElementById('applyFilters');
+const clearFiltersBtn = document.getElementById('clearFilters');
+
+onAuthStateChanged(auth, async (user) => {
+  if (!user) return;
+  const userRef = doc(db,'schools/school1/users',user.uid);
+  const userSnap = await getDoc(userRef);
+  if (!userSnap.exists()) { alert("User not found"); return; }
+  const userData = userSnap.data();
+  document.getElementById('userName').innerText = userData.name;
+
+  if(userData.role === "teacher"){
+    loadClasses(userData.classIds || [], user.uid);
+    loadFeedback();
+    document.getElementById('parentFeedbackSection').style.display = 'none';
+  } else if(userData.role === "student") {
+    loadStudentHomework(user.uid, userData.classId);
+    document.getElementById('studentSection').style.display = 'none';
+    document.getElementById('homeworkSection').style.display = 'none';
+    document.getElementById('feedbackListSection').style.display = 'none';
+    document.getElementById('feedbackFilters').style.display = 'none';
+  } else if(userData.role === "parent") {
+    document.getElementById('studentSection').style.display = 'none';
+    document.getElementById('homeworkSection').style.display = 'none';
+    document.getElementById('classTabs').style.display = 'none';
+    document.getElementById('studentHomeworkSection').style.display = 'none';
+    loadFeedback();
+  }
+});
+
+// Load Classes
+async function loadClasses(classIds, teacherId){
+  const classTabs = document.getElementById('classTabs');
+  classTabs.innerHTML = '';
+  for(const classId of classIds){
+    const classRef = doc(db,'schools/school1/classes',classId);
+    const classSnap = await getDoc(classRef);
+    if(classSnap.exists()){
+      const classData = classSnap.data();
+      const tab = document.createElement('div');
+      tab.classList.add('class-tab');
+      tab.innerText = classData.name;
+      tab.addEventListener('click', ()=> loadStudents(classId, teacherId, classData.subjectIds || []));
+      classTabs.appendChild(tab);
+    }
+  }
+}
+
+// Populate subjects dropdown
+async function populateSubjects(classId, teacherId, subjectIds){
+  subjectSelect.innerHTML = '';
+  subjectIds.forEach(sub=>{
+    const opt = document.createElement('option');
+    opt.value = sub;
+    opt.innerText = sub;
+    subjectSelect.appendChild(opt);
+  });
+}
+
+// Load Students + Progress + Homework Proofs
+async function loadStudents(classId, teacherId, subjectIds){
+  const studentsList = document.getElementById('studentsList');
+  studentsList.innerHTML = '';
+  populateSubjects(classId, teacherId, subjectIds);
+
+  const studentsCol = collection(db,'schools/school1/students');
+  const studentsSnap = await getDocs(studentsCol);
+
+  let totalStudents=0, attendanceCount=0, homeworkPendingCount=0, behaviourAlertsCount=0;
+  const today = new Date().toISOString().split('T')[0];
+
+  for(const docSnap of studentsSnap.docs){
+    const student = docSnap.data();
+    if(student.classId === classId){
+      totalStudents++;
+      if(student.attendance && student.attendance[today]==="present") attendanceCount++;
+      if(student.homework) homeworkPendingCount += student.homework.filter(hw=>hw.status==="pending").length;
+      if(student.behaviour) behaviourAlertsCount += student.behaviour.length;
+
+      const studentDiv = document.createElement('div');
+      studentDiv.classList.add('section');
+      studentDiv.innerHTML = `<h4>${student.name}</h4>`;
+
+      // Load homeworks for student
+      const hwCol = collection(db,'schools/school1/homework');
+      const hwSnap = await getDocs(hwCol);
+      hwSnap.forEach(hwDoc=>{
+        const hw = hwDoc.data();
+        if(hw.classId === classId){
+          const studentProof = hw.studentsCompleted?.find(s => s.studentId === docSnap.id);
+          const hwDiv = document.createElement('div');
+          hwDiv.classList.add('proofBox');
+          hwDiv.innerHTML = `<strong>${hw.subjectId} - Due: ${hw.dueDate}</strong>
+            <p>${hw.description}</p>
+            <p>Status: ${studentProof?"Completed":"Pending"}</p>
+            ${studentProof ? `<p><strong>Proof:</strong> ${studentProof.proof}</p>` : ''}`;
+          studentDiv.appendChild(hwDiv);
+        }
+      });
+
+      studentsList.appendChild(studentDiv);
+    }
+  }
+
+  document.getElementById('totalStudents').innerText=totalStudents;
+  document.getElementById('attendanceToday').innerText=totalStudents?Math.round((attendanceCount/totalStudents)*100)+"%":"0%";
+  document.getElementById('homeworkPending').innerText=homeworkPendingCount;
+  document.getElementById('behaviourAlerts').innerText=behaviourAlertsCount;
+}
+
+// Student Homework View
+async function loadStudentHomework(studentId, classId){
+  const hwListDiv = document.getElementById('studentHomeworkList');
+  hwListDiv.innerHTML='';
+  const hwCol = collection(db,'schools/school1/homework');
+  const hwSnap = await getDocs(hwCol);
+
+  hwSnap.forEach(hwDoc=>{
+    const hw = hwDoc.data();
+    if(hw.classId===classId){
+      const doneRecord = hw.studentsCompleted?.find(s => s.studentId === studentId);
+      const hwDiv = document.createElement('div');
+      hwDiv.classList.add('section');
+      hwDiv.innerHTML = `<h4>${hw.subjectId} - Due: ${hw.dueDate}</h4>
+        <p>${hw.description}</p>
+        <p>Status: ${doneRecord?"Completed":"Pending"}</p>
+        ${doneRecord ? `<p><strong>Proof:</strong> ${doneRecord.proof}</p>` : ''}`;
+      hwListDiv.appendChild(hwDiv);
+    }
+  });
+}
+
+// Parent feedback submission
+feedbackForm.addEventListener('submit', async e=>{
+  e.preventDefault();
+  const user = auth.currentUser;
+  if(!user){ alert("Please log in"); return; }
+  const userRef = doc(db,'schools/school1/users',user.uid);
+  const userSnap = await getDoc(userRef);
+  const userData = userSnap.data();
+  if(userData.role!=="parent"){ alert("Only parents can submit feedback"); return; }
+  const feedbackData = {
+    parentId:user.uid,
+    studentId:userData.childId,
+    classId:userData.classId,
+    message:feedbackForm.message.value,
+    type:feedbackForm.type.value,
+    timestamp:new Date().toISOString()
+  };
+  const fbRef = doc(collection(db,'schools/school1/feedback'));
+  await setDoc(fbRef,feedbackData);
+  alert("Feedback submitted successfully!");
+  feedbackForm.reset();
+  loadFeedback();
+});
+
+// Load parent feedback with optional filters
+async function loadFeedback(filters = {}) {
+  const feedbackListDiv = document.getElementById('feedbackList');
+  feedbackListDiv.innerHTML='';
+  const fbCol = collection(db,'schools/school1/feedback');
+  const fbSnap = await getDocs(fbCol);
+
+  fbSnap.forEach(docSnap=>{
+    const fb = docSnap.data();
+
+    // Apply filters
+    if(filters.studentId && fb.studentId !== filters.studentId) return;
+    if(filters.type && fb.type !== filters.type) return;
+    if(filters.from && new Date(fb.timestamp) < new Date(filters.from)) return;
+    if(filters.to && new Date(fb.timestamp) > new Date(filters.to)) return;
+
+    const fbDiv = document.createElement('div');
+    fbDiv.classList.add('section');
+    fbDiv.innerHTML = `
+      <p><strong>Type:</strong> ${fb.type}</p>
+      <p><strong>Message:</strong> ${fb.message}</p>
+      <p><strong>Student ID:</strong> ${fb.studentId}</p>
+      <p><strong>Timestamp:</strong> ${new Date(fb.timestamp).toLocaleString()}</p>
+    `;
+    feedbackListDiv.appendChild(fbDiv);
+  });
+}
+
+// Feedback filter buttons
+applyFiltersBtn.addEventListener('click', () => loadFeedback({
+  studentId: filterStudent.value.trim(),
+  type: filterType.value,
+  from: filterFrom.value,
+  to: filterTo.value
+}));
+
+clearFiltersBtn.addEventListener('click', () => {
+  filterStudent.value = '';
+  filterType.value = '';
+  filterFrom.value = '';
+  filterTo.value = '';
+  loadFeedback();
+});
+</script>
+
+</body>
+</html>
+
+
